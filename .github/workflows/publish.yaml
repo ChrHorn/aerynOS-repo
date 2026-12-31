@@ -1,0 +1,55 @@
+name: Publish package repo
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Recipe workflow run ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    steps:
+
+    - name: Checkout
+      uses: actions/checkout@v7      
+
+    - name: Download packages
+      uses: actions/download-artifact@v8
+      with:
+        pattern: stone-*
+        merge-multiple: true
+        repository: ChrHorn/aerynos-recipes
+        run-id: ${{ inputs.source_run_id }}
+        github-token: ${{ secrets.RECIPES_READ_TOKEN }}
+        path: site/auto/pool
+
+    - name: Rebuild index
+      run: |
+        docker run --rm --privileged \
+          -v "$GITHUB_WORKSPACE:/workspace" \
+          -w "/workspace/site/auto" \
+          ghcr.io/chrhorn/boulder-toolchain:latest \
+          sh -ec '
+            moss index -i ./pool -o ./
+          '
+
+    - name: Configure GitHub Pages
+      uses: actions/configure-pages@v6
+
+    - name: Upload Pages artifact
+      uses: actions/upload-pages-artifact@v5
+      with:
+        path: site
+
+    - name: Deploy to GitHub Pages
+      id: deployment
+      uses: actions/deploy-pages@v5
