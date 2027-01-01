@@ -1,4 +1,3 @@
-
 name: Deploy package repository
 
 on:
@@ -13,36 +12,60 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/chrhorn/boulder-toolchain:latest
 
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
+      url: ${{ steps.deploy.outputs.page_url }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Configure GitHub Pages
+      - name: Install curl
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl
+          rm -rf /var/lib/apt/lists/*
+
+      - name: Configure Pages
+        id: pages
         uses: actions/configure-pages@v6
+
+      - name: Restore existing packages
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          mkdir -p site/auto/pool
+          if curl -fsSL -o "$RUNNER_TEMP/pool-files.txt" "$BASE_URL/auto/pool-files.txt"; then
+            while read -r file; do
+              curl -fsSL -o "site/auto/pool/$file" "$BASE_URL/auto/pool/$file"
+            done < "$RUNNER_TEMP/pool-files.txt"
+          fi
+
+      - name: Update pool manifest
+        run: find site/auto/pool -type f -name '*.stone' -printf '%f\n' | sort > site/auto/pool-files.txt
+
+      - name: Rebuild index
+        working-directory: site/auto
+        run: moss index -i ./pool -o ./
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
-      - name: Deploy to GitHub Pages
-        id: deployment
+      - name: Deploy to Pages
+        id: deploy
         uses: actions/deploy-pages@v5
